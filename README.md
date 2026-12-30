@@ -129,15 +129,20 @@ sequenceDiagram
   D-->>W: flight numbers, departure and arrival
   A->>W: Book Flight
   W->>W: different airports? date in the future? weight is a number?
-  W->>C: addReservation, updateFlightReservationsCount
-  C->>D: INSERT the reservation, UPDATE the flight
-  W->>C: getFlighttotal, addPayment
-  C->>D: read the price, INSERT the payment
+  W->>C: does the flight leave at this time? price of this class?
+  C->>D: SELECT
+  W->>C: addReservation, updateFlightReservationsCount, addPayment
+  C->>D: INSERT the reservation, UPDATE the flight, INSERT the payment
   W-->>A: Payment_313093.pdf
 ```
 
 The windows (`view`) contain no SQL. They call one class, `controller.Controller`, for all database work. The classes in
 `Model` describe the data, but the windows pass single values and do not use them yet.
+
+### Passwords and cards
+
+- Passwords are stored as PBKDF2 hashes with a random salt.
+- For a card payment, the program saves and prints only the last four digits. The CVV is never saved.
 
 ## Data model
 
@@ -203,6 +208,7 @@ Airline-Management-System/
 │   ├── view/               12 windows, made with the NetBeans form editor
 │   ├── controller/
 │   │   ├── Controller.java All database work
+│   │   ├── Passwords.java  Password hashes
 │   │   └── Server.java     Connection to MySQL
 │   └── Model/              8 data classes
 ├── dist/                   Finished JAR and its libraries
@@ -233,6 +239,8 @@ INSERT INTO airline_management_system.employee VALUES
    'Administrator', 'Administration', 'admin', 'choose-your-password', CURDATE(), 'active');
 ```
 
+The program replaces this password with a hash at the first sign-in.
+
 **3. Start it**
 
 ```bash
@@ -251,13 +259,10 @@ The program connects to `localhost:3306` with the user `root` and an empty passw
 
 This is a learning project. These points must be solved before real use:
 
-- [ ] Hash the passwords, and hide the password field
-- [ ] Do not store or print card data. Today the card number and the CVV are saved and printed on the receipt.
 - [ ] Save the reservation, the seat counter and the payment in one transaction
 - [ ] Reuse the database connection. Today every query opens a new one.
 - [ ] Read the connection from a settings file
 - [ ] Show the total price in the form before the booking
-- [ ] New airports: city and country are saved in the wrong columns
 - [ ] Automated tests
 
 ## Contributing
