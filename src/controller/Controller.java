@@ -1,5 +1,6 @@
 package controller;
 
+import java.sql.Connection;
 import java.sql.PreparedStatement; // import for prepared statements ((to prepare to excute the query))
 import java.sql.ResultSet; // import for result sets ((to get the result of the equation ))
 import java.sql.SQLException; // import for SQL exceptions
@@ -19,21 +20,44 @@ public class Controller {
 
     // login to the system by name and password and job 
     public boolean login(String inputUsername, String inputPassword, String job) {
-        PreparedStatement ps; // declare PreparedStatement
-        ResultSet rs; // declare ResultSet
-        String query = "SELECT * FROM employee WHERE username = ? AND passwordHash = ? AND jobTitle= ?"; // SQL for credential check
+        String query = "SELECT employeeId, passwordHash FROM employee WHERE username = ? AND jobTitle = ?"; // SQL for the stored password
 
-        try {
-            ps = sv.createConnection().prepareStatement(query); // prepare the query
+        try (Connection connection = sv.createConnection(); PreparedStatement ps = connection.prepareStatement(query)) { // prepare the query
             ps.setString(1, inputUsername); // set username parameter
-            ps.setString(2, inputPassword); // set password parameter
-            ps.setString(3, job); // set jobTitle parameter
-            rs = ps.executeQuery(); // execute query
+            ps.setString(2, job); // set jobTitle parameter
 
-            return rs.next(); // return true if a record is found
+            try (ResultSet rs = ps.executeQuery()) { // execute query
+                while (rs.next()) {
+                    String stored = rs.getString("passwordHash");
+
+                    if (Passwords.isHash(stored)) {
+                        if (Passwords.matches(inputPassword, stored)) {
+                            return true;
+                        }
+                    } else if (stored.equals(inputPassword)) { // account from an older version, with a plain password
+                        savePasswordHash(connection, rs.getInt("employeeId"), inputPassword);
+                        return true;
+                    }
+                }
+            }
         } catch (SQLException ex) {
             Logger.getLogger(Controller.class.getName()).log(Level.SEVERE, null, ex); // log exception
-            return false; // on error, return false
+        }
+
+        return false; // wrong username, password or job, or an error
+    }
+
+    // replace a plain password with its hash
+    private void savePasswordHash(Connection connection, int employeeId, String password) {
+        String query = "UPDATE employee SET passwordHash = ? WHERE employeeId = ?"; // SQL update
+
+        try (PreparedStatement ps = connection.prepareStatement(query)) { // prepare update
+            ps.setString(1, Passwords.hash(password)); // set hash
+            ps.setInt(2, employeeId); // set employeeId
+
+            ps.executeUpdate(); // execute update
+        } catch (SQLException ex) {
+            Logger.getLogger(Controller.class.getName()).log(Level.WARNING, null, ex); // the sign-in still works
         }
     }
 
@@ -42,7 +66,7 @@ public class Controller {
             int employeeId,
             String fullName, java.util.Date dateOfBirth, String gender,
             String email, String phone, String jobTitle, String department,
-            String username, String passwordHash, java.util.Date hireDate, String active
+            String username, String password, java.util.Date hireDate, String active
     ) {
         String query = "INSERT INTO employee (employeeId, fullName, Date_Of_BIrth, Gender, email, phone, jobTitle, department, username, passwordHash, hireDate, active) "
                 + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"; // SQL for inserting new employee
@@ -57,7 +81,7 @@ public class Controller {
             ps.setString(7, jobTitle); // set jobTitle
             ps.setString(8, department); // set department
             ps.setString(9, username); // set username
-            ps.setString(10, passwordHash); // set passwordHash
+            ps.setString(10, Passwords.hash(password)); // store only the hash
             ps.setDate(11, new java.sql.Date(hireDate.getTime())); // set hireDate
             ps.setString(12, active); // set active status
 
@@ -310,8 +334,8 @@ public class Controller {
         try (PreparedStatement ps = sv.createConnection().prepareStatement(query)) { // prepare insert
             ps.setString(1, code); // set code
             ps.setString(2, name); // set name
-            ps.setString(3, city); // set country (note ordering)
-            ps.setString(4, country); // set city (swapped?)
+            ps.setString(3, country); // set country
+            ps.setString(4, city); // set city
 
             ps.executeUpdate(); // execute insert
         } catch (SQLException ex) {
@@ -765,14 +789,15 @@ public class Controller {
         return arrivalTime; // return arrivalTime
     }
 
-    // get the departure time by the date of the flight
-    public ArrayList<String> getDepartureTimesByDate(Date date) {
+    // get the departure times of a flight on one date
+    public ArrayList<String> getDepartureTimes(String flightNumber, Date date) {
         ArrayList<String> departureTimes = new ArrayList<>(); // init list
-        String query = "SELECT departureOnlyTime FROM flight WHERE flightDate = ?"; // SQL select departure
+        String query = "SELECT departureOnlyTime FROM flight WHERE flightDate = ? AND flightNumber = ?"; // SQL select departure
 
         try (PreparedStatement ps = sv.createConnection().prepareStatement(query)) { // prepare
             java.sql.Date sqlDate = new java.sql.Date(date.getTime()); // convert date
             ps.setDate(1, sqlDate); // set date
+            ps.setString(2, flightNumber); // set flightNumber
             ResultSet rs = ps.executeQuery(); // execute
             while (rs.next()) { // iterate
                 Time depTime = rs.getTime("departureOnlyTime"); // fetch time
@@ -786,14 +811,15 @@ public class Controller {
         return departureTimes; // return list
     }
 
-    // get arrival times by date
-    public ArrayList<String> getArrivalTimesByDate(Date date) {
+    // get the arrival times of a flight on one date
+    public ArrayList<String> getArrivalTimes(String flightNumber, Date date) {
         ArrayList<String> departureTimes = new ArrayList<>(); // init list
-        String query = "SELECT ArrivalOnlyTime FROM flight WHERE flightDate = ?"; // SQL select arrival
+        String query = "SELECT ArrivalOnlyTime FROM flight WHERE flightDate = ? AND flightNumber = ?"; // SQL select arrival
 
         try (PreparedStatement ps = sv.createConnection().prepareStatement(query)) { // prepare
             java.sql.Date sqlDate = new java.sql.Date(date.getTime()); // convert date
             ps.setDate(1, sqlDate); // set
+            ps.setString(2, flightNumber); // set flightNumber
             ResultSet rs = ps.executeQuery(); // execute
             while (rs.next()) { // iterate
                 Time depTime = rs.getTime("arrivalOnlyTime"); // fetch time
@@ -872,8 +898,7 @@ public class Controller {
             java.sql.Date paymentDate,
             double amount,
             String paymentMethod,
-            int cardNumber,
-            int cvv,
+            int cardLastFour,
             java.sql.Date expiryDate,
             String billingAddress,
             boolean isRefunded) {
@@ -888,8 +913,8 @@ public class Controller {
             ps.setDate(4, paymentDate); // set paymentDate
             ps.setDouble(5, amount); // set amount
             ps.setString(6, paymentMethod); // set paymentMethod
-            ps.setInt(7, cardNumber); // set cardNumber
-            ps.setInt(8, cvv); // set cvv
+            ps.setInt(7, cardLastFour); // only the last four digits
+            ps.setInt(8, 0); // the cvv must never be stored
 
             // handle nullable expiryDate
             if (expiryDate != null) {
@@ -934,20 +959,21 @@ public class Controller {
         return flightNumbers; // return
     }
 
-    // get total price 
-    public int getFlighttotal(String flightNumber) {
+    // get total price of a flight for one class, or 0 if there is no price yet
+    public double getFlighttotal(String flightNumber, String classType) {
         PreparedStatement ps; // declare
         ResultSet rs; // declare
-        String query = "SELECT `Total` FROM price_list WHERE `flightNumber` =?"; // SQL select total
-        int total = 0; // init
+        String query = "SELECT `Total` FROM price_list WHERE `flightNumber` =? AND `class_type` =?"; // SQL select total
+        double total = 0; // init
 
         try {
             ps = sv.createConnection().prepareStatement(query); // prepare
             ps.setString(1, flightNumber); // set flightNumber
+            ps.setString(2, classType); // set class
             rs = ps.executeQuery(); // execute
 
             while (rs.next()) { // iterate
-                total = rs.getInt("Total"); // fetch
+                total = rs.getDouble("Total"); // fetch
                 return total; // return immediately
             }
         } catch (SQLException ex) {

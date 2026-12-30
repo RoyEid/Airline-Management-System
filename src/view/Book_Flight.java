@@ -388,6 +388,13 @@ public class Book_Flight extends javax.swing.JFrame {
             return;
         }
 
+// A flight, its times and a passenger are needed
+        if (fligtn.getSelectedItem() == null || depTime.getSelectedItem() == null
+                || arrtime.getSelectedItem() == null || passengern.getSelectedItem() == null) {
+            JOptionPane.showMessageDialog(null, "Please select a flight, its times and a passenger.");
+            return;
+        }
+
 // Parse departure time
         String selectedDepTime = depTime.getSelectedItem().toString();
         LocalTime localDepTime = LocalTime.parse(selectedDepTime);
@@ -403,80 +410,30 @@ public class Book_Flight extends javax.swing.JFrame {
         String flight = fligtn.getSelectedItem().toString();
         java.sql.Date paymentDate = new java.sql.Date(System.currentTimeMillis());
 
-// Load available flights (if not already loaded)
-        ArrayList<String> flightNumbers = c.getFlightNumbersByDestination(departure, arrival);
-        fligtn.removeAllItems();
-        for (String fn : flightNumbers) {
-            fligtn.addItem(fn);
+// The times can belong to another flight or date that was selected before
+        if (!c.getDepartureTimes(flight, flightDate).contains(selectedDepTime)) {
+            JOptionPane.showMessageDialog(null, "Flight " + flight + " does not leave at " + selectedDepTime + " on this date. Please load the times again.");
+            return;
+        }
+
+// Price of this flight for the selected class
+        double amount = c.getFlighttotal(flight, classType);
+        if (amount <= 0) {
+            JOptionPane.showMessageDialog(null, "There is no price for flight " + flight + " in class " + classType + " yet.");
+            return;
         }
 
 // Process payment and reservation for cash
         if (cashh.isSelected()) {
-            // add reservation
             c.addReservation(id, name, classType, departure, arrival, flight, sqlDepTime, sqlArrTime, weight, flightDate);
             c.updateFlightReservationsCount(flight);
-            int amount = c.getFlighttotal(flight);
-
-            // add cash payment
-            c.addPayment(pid, id, classType, paymentDate, amount, "CASH", 0, 0, null, "N/A", false);
-
-            // Generate PDF receipt
-            String[] data = c.getPaymentAsArray(pid);//from controller
-            if (data != null) {
-                try {
-                    Document document = new Document();
-                    PdfWriter.getInstance(document, new FileOutputStream("Payment_" + pid + ".pdf"));
-                    document.open();
-
-                    // Title
-                    Font titleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 16);
-                    Paragraph title = new Paragraph("Payment Receipt", titleFont);
-                    title.setAlignment(Element.ALIGN_CENTER);
-                    document.add(title);
-                    document.add(Chunk.NEWLINE);
-
-                    // Payment Info
-                    document.add(new Paragraph("Payment ID: " + data[0]));
-                    document.add(new Paragraph("Reservation ID: " + data[1]));
-                    document.add(new Paragraph("Reservation Type: " + data[2]));
-                    document.add(new Paragraph("Payment Date: " + data[3]));
-                    document.add(new Paragraph("Amount Paid: $" + data[4]));
-                    document.add(new Paragraph("Payment Method: " + data[5]));
-
-                    if (data[5].equalsIgnoreCase("CARD")) {
-                        document.add(new Paragraph("Card Number: " + data[6]));
-                        document.add(new Paragraph("CVV: " + data[7]));
-                        document.add(new Paragraph("Expiry Date: " + data[8]));
-                        document.add(new Paragraph("Billing Address: " + data[9]));
-                    }
-
-                    document.add(new Paragraph("Refunded: " + ("1".equals(data[10]) ? "Yes" : "No")));
-                    document.add(Chunk.NEWLINE);
-
-                    // Reservation Info
-                    Font subFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 14);
-                    document.add(new Paragraph("Reservation Details", subFont));
-                    document.add(new Paragraph("Passenger Name: " + data[11]));
-                    document.add(new Paragraph("Class: " + data[12]));
-                    document.add(new Paragraph("From: " + data[13]));
-                    document.add(new Paragraph("To: " + data[14]));
-                    document.add(new Paragraph("Flight Number: " + data[15]));
-                    document.add(new Paragraph("Flight Date: " + data[16]));
-                    document.add(new Paragraph("Departure Time: " + data[17]));
-                    document.add(new Paragraph("Arrival Time: " + data[18]));
-                    document.add(new Paragraph("Baggage Weight: " + data[19] + " kg"));
-
-                    document.close();
-                } catch (DocumentException | FileNotFoundException e) {
-                    e.printStackTrace();
-                }
-            }
+            c.addPayment(pid, id, classType, paymentDate, amount, "CASH", 0, null, "N/A", false);
+            writeReceipt(pid, c.getPaymentAsArray(pid));
         }
 
 // Process payment and reservation for card
         if (visa.isSelected()) {
-            // validate card fields
-            String cardText = cardn.getText().trim();
+            String cardText = cardn.getText().replaceAll("[ -]", "");
             String cvvText = cvv.getText().trim();
             Date expiry = Datee.getDate();
             String address = billA.getText().trim();
@@ -486,87 +443,84 @@ public class Book_Flight extends javax.swing.JFrame {
                 return;
             }
 
-            int cardNumber;
-            try {
-                cardNumber = Integer.parseInt(cardText);
-            } catch (NumberFormatException ex) {
-                JOptionPane.showMessageDialog(null, "Invalid card number. Please enter digits only.");
+            if (!cardText.matches("\\d{12,19}")) {
+                JOptionPane.showMessageDialog(null, "Invalid card number. Please enter 12 to 19 digits.");
                 return;
             }
 
-            int cvvNum;
-            try {
-                cvvNum = Integer.parseInt(cvvText);
-            } catch (NumberFormatException ex) {
-                JOptionPane.showMessageDialog(null, "Invalid CVV. Please enter digits only.");
+            if (!cvvText.matches("\\d{3,4}")) {
+                JOptionPane.showMessageDialog(null, "Invalid CVV. Please enter 3 or 4 digits.");
                 return;
             }
 
-            java.sql.Date expiryDateSql = new java.sql.Date(expiry.getTime());
+            // Only the last four digits are stored. The full number and the CVV are not.
+            int lastFour = Integer.parseInt(cardText.substring(cardText.length() - 4));
 
-            // add reservation and card payment
             c.addReservation(id, name, classType, departure, arrival, flight, sqlDepTime, sqlArrTime, weight, flightDate);
             c.updateFlightReservationsCount(flight);
-            int amount = c.getFlighttotal(flight);
-            c.addPayment(pid, id, classType, paymentDate, amount, "CARD", cardNumber, cvvNum, expiryDateSql, address, false);
-
-            // Generate PDF receipt
-            String[] data = c.getPaymentAsArray(pid);
-            if (data != null) {
-                try {
-                    Document document = new Document();
-                    PdfWriter.getInstance(document, new FileOutputStream("Payment_" + pid + ".pdf"));
-                    document.open();
-
-                    // Title
-                    Font titleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 16);
-                    Paragraph title = new Paragraph("Payment Receipt", titleFont);
-                    title.setAlignment(Element.ALIGN_CENTER);
-                    document.add(title);
-                    document.add(Chunk.NEWLINE);
-
-                    // Payment Info
-                    document.add(new Paragraph("Payment ID: " + data[0]));
-                    document.add(new Paragraph("Reservation ID: " + data[1]));
-                    document.add(new Paragraph("Reservation Type: " + data[2]));
-                    document.add(new Paragraph("Payment Date: " + data[3]));
-                    document.add(new Paragraph("Amount Paid: $" + data[4]));
-                    document.add(new Paragraph("Payment Method: " + data[5]));
-
-                    if (data[5].equalsIgnoreCase("CARD")) {
-                        document.add(new Paragraph("Card Number: " + data[6]));
-                        document.add(new Paragraph("CVV: " + data[7]));
-                        document.add(new Paragraph("Expiry Date: " + data[8]));
-                        document.add(new Paragraph("Billing Address: " + data[9]));
-                    }
-
-                    document.add(new Paragraph("Refunded: " + ("1".equals(data[10]) ? "Yes" : "No")));
-                    document.add(Chunk.NEWLINE);
-
-                    // Reservation Info
-                    Font subFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 14);
-                    document.add(new Paragraph("Reservation Details", subFont));
-                    document.add(new Paragraph("Passenger Name: " + data[11]));
-                    document.add(new Paragraph("Class: " + data[12]));
-                    document.add(new Paragraph("From: " + data[13]));
-                    document.add(new Paragraph("To: " + data[14]));
-                    document.add(new Paragraph("Flight Number: " + data[15]));
-                    document.add(new Paragraph("Flight Date: " + data[16]));
-                    document.add(new Paragraph("Departure Time: " + data[17]));
-                    document.add(new Paragraph("Arrival Time: " + data[18]));
-                    document.add(new Paragraph("Baggage Weight: " + data[19] + " kg"));
-
-                    document.close();
-                } catch (DocumentException | FileNotFoundException e) {
-                    e.printStackTrace();
-                }
-            }
+            c.addPayment(pid, id, classType, paymentDate, amount, "CARD", lastFour, new java.sql.Date(expiry.getTime()), address, false);
+            writeReceipt(pid, c.getPaymentAsArray(pid));
         }
-
-
     }//GEN-LAST:event_jButton1ActionPerformed
 
+    // Writes the PDF receipt of a payment. The values come from Controller.getPaymentAsArray.
+    private void writeReceipt(int pid, String[] data) {
+        if (data == null) {
+            return;
+        }
+
+        try {
+            Document document = new Document();
+            PdfWriter.getInstance(document, new FileOutputStream("Payment_" + pid + ".pdf"));
+            document.open();
+
+            // Title
+            Font titleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 16);
+            Paragraph title = new Paragraph("Payment Receipt", titleFont);
+            title.setAlignment(Element.ALIGN_CENTER);
+            document.add(title);
+            document.add(Chunk.NEWLINE);
+
+            // Payment Info
+            document.add(new Paragraph("Payment ID: " + data[0]));
+            document.add(new Paragraph("Reservation ID: " + data[1]));
+            document.add(new Paragraph("Reservation Type: " + data[2]));
+            document.add(new Paragraph("Payment Date: " + data[3]));
+            document.add(new Paragraph("Amount Paid: $" + data[4]));
+            document.add(new Paragraph("Payment Method: " + data[5]));
+
+            if (data[5].equalsIgnoreCase("CARD")) {
+                document.add(new Paragraph("Card: **** **** **** " + String.format("%04d", Integer.parseInt(data[6]))));
+                document.add(new Paragraph("Billing Address: " + data[9]));
+            }
+
+            document.add(new Paragraph("Refunded: " + (Boolean.parseBoolean(data[10]) ? "Yes" : "No")));
+            document.add(Chunk.NEWLINE);
+
+            // Reservation Info
+            Font subFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 14);
+            document.add(new Paragraph("Reservation Details", subFont));
+            document.add(new Paragraph("Passenger Name: " + data[11]));
+            document.add(new Paragraph("Class: " + data[12]));
+            document.add(new Paragraph("From: " + data[13]));
+            document.add(new Paragraph("To: " + data[14]));
+            document.add(new Paragraph("Flight Number: " + data[15]));
+            document.add(new Paragraph("Flight Date: " + data[16]));
+            document.add(new Paragraph("Departure Time: " + data[17]));
+            document.add(new Paragraph("Arrival Time: " + data[18]));
+            document.add(new Paragraph("Baggage Weight: " + data[19] + " kg"));
+
+            document.close();
+        } catch (DocumentException | FileNotFoundException e) {
+            e.printStackTrace();
+        }
+    }
+
     private void depTimeActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_depTimeActionPerformed
+        if (depTime.getSelectedItem() == null) {
+            return; // the list was cleared
+        }
+
         String selectedTimeStr = depTime.getSelectedItem().toString();
         LocalTime localTime = LocalTime.parse(selectedTimeStr);
         java.sql.Time sqlTime = java.sql.Time.valueOf(localTime);
@@ -578,27 +532,45 @@ public class Book_Flight extends javax.swing.JFrame {
 
     private void jButton2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton2ActionPerformed
         Date dates = date.getDate();
-        ArrayList<String> times = c.getDepartureTimesByDate(dates);
-        for (int i = 0; i < times.size(); i++) {
-            depTime.addItem(times.get(i));
+        depTime.removeAllItems();
+        arrtime.removeAllItems();
+
+        if (dates == null || fligtn.getSelectedItem() == null) {
+            JOptionPane.showMessageDialog(null, "Please select a flight and a date first.");
+            return;
         }
-        ArrayList<String> arrivalTime = c.getArrivalTimesByDate(dates);
-        for (int i = 0; i < arrivalTime.size(); i++) {
-            arrtime.addItem(arrivalTime.get(i));
+
+        String flight = fligtn.getSelectedItem().toString();
+        for (String time : c.getDepartureTimes(flight, dates)) {
+            depTime.addItem(time);
+        }
+        for (String time : c.getArrivalTimes(flight, dates)) {
+            arrtime.addItem(time);
+        }
+
+        if (depTime.getItemCount() == 0) {
+            JOptionPane.showMessageDialog(null, "There is no flight " + flight + " on this date.");
         }
     }//GEN-LAST:event_jButton2ActionPerformed
 
     private void toActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_toActionPerformed
-        String departue = fr.getSelectedItem().toString();
-        String arrival = to.getSelectedItem().toString();
-        ArrayList<String> flightn = c.getFlightNumbersByDestination(arrival, departue);
-        for (int i = 0; i < flightn.size(); i++) {
-            fligtn.addItem(flightn.get(i));
-        }
+        loadFlights();
     }//GEN-LAST:event_toActionPerformed
 
-    private void frActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_frActionPerformed
+    // Shows only the flights of the selected route
+    private void loadFlights() {
+        if (fr.getSelectedItem() == null || to.getSelectedItem() == null) {
+            return;
+        }
 
+        fligtn.removeAllItems();
+        for (String number : c.getFlightNumbersByDestination(to.getSelectedItem().toString(), fr.getSelectedItem().toString())) {
+            fligtn.addItem(number);
+        }
+    }
+
+    private void frActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_frActionPerformed
+        loadFlights();
     }//GEN-LAST:event_frActionPerformed
 
     /**

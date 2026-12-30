@@ -18,7 +18,7 @@ CREATE TABLE employee (
   jobTitle      VARCHAR(60)  NOT NULL,           -- 'Administrator' and 'Customer Service Agent' can log in
   department    VARCHAR(60)  NOT NULL,
   username      VARCHAR(60)  NOT NULL,
-  passwordHash  VARCHAR(255) NOT NULL,           -- the application stores and compares this value as typed
+  passwordHash  VARCHAR(255) NOT NULL,           -- PBKDF2 hash. A plain value is replaced at the first sign-in.
   hireDate      DATE         NOT NULL,
   active        VARCHAR(20)  NOT NULL DEFAULT 'active',
   PRIMARY KEY (employeeId)
@@ -113,9 +113,9 @@ CREATE TABLE payment (
   ReservationType   VARCHAR(20)   NOT NULL,
   paymentDate       DATE          NOT NULL,
   amount            DECIMAL(10,2) NOT NULL,
-  paymentMethod     VARCHAR(20)   NOT NULL,      -- Cash or Visa
-  `Card Number`     INT           DEFAULT NULL,
-  cvv               INT           DEFAULT NULL,
+  paymentMethod     VARCHAR(20)   NOT NULL,      -- CASH or CARD
+  `Card Number`     INT           DEFAULT NULL,  -- only the last four digits
+  cvv               INT           DEFAULT NULL,  -- not used, always 0
   ExpiryDate        DATE          DEFAULT NULL,
   `Billing Address` VARCHAR(255)  DEFAULT NULL,
   isRefunded        BOOLEAN       NOT NULL DEFAULT FALSE,

@@ -39,7 +39,7 @@ public class Login extends javax.swing.JFrame {
         jLabel2 = new javax.swing.JLabel();
         jLabel3 = new javax.swing.JLabel();
         username = new javax.swing.JTextField();
-        password = new javax.swing.JTextField();
+        password = new javax.swing.JPasswordField();
         jButton1 = new javax.swing.JButton();
         Job = new javax.swing.JComboBox<>();
 
@@ -127,7 +127,7 @@ public class Login extends javax.swing.JFrame {
 
     private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
         String name = username.getText().trim();// because when i put space to read just the name without taking the character in consideration 
-        String pass = password.getText().trim();
+        String pass = new String(password.getPassword()).trim();
         String job = Job.getSelectedItem().toString().trim();
 
         if (name.isEmpty() || pass.isEmpty()) {//or
@@ -208,7 +208,7 @@ public class Login extends javax.swing.JFrame {
     private javax.swing.JLabel jLabel1;
     private javax.swing.JLabel jLabel2;
     private javax.swing.JLabel jLabel3;
-    private javax.swing.JTextField password;
+    private javax.swing.JPasswordField password;
     private javax.swing.JTextField username;
     // End of variables declaration//GEN-END:variables
 }
