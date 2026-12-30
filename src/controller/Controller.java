@@ -13,6 +13,7 @@ import java.util.logging.Logger; // import for logging      ((Both of these meto
 import java.sql.Types; // import for JDBC SQL types  (for getting the data type of the attribute from mysql))
 import java.time.LocalTime; // import for LocalTime
 import java.util.Date; // import for java.util.Date
+import java.util.function.BooleanSupplier; // import for the steps of a transaction
 
 public class Controller {
 
@@ -22,7 +23,7 @@ public class Controller {
     public boolean login(String inputUsername, String inputPassword, String job) {
         String query = "SELECT employeeId, passwordHash FROM employee WHERE username = ? AND jobTitle = ?"; // SQL for the stored password
 
-        try (Connection connection = sv.createConnection(); PreparedStatement ps = connection.prepareStatement(query)) { // prepare the query
+        try (PreparedStatement ps = sv.createConnection().prepareStatement(query)) { // prepare the query
             ps.setString(1, inputUsername); // set username parameter
             ps.setString(2, job); // set jobTitle parameter
 
@@ -35,7 +36,7 @@ public class Controller {
                             return true;
                         }
                     } else if (stored.equals(inputPassword)) { // account from an older version, with a plain password
-                        savePasswordHash(connection, rs.getInt("employeeId"), inputPassword);
+                        savePasswordHash(rs.getInt("employeeId"), inputPassword);
                         return true;
                     }
                 }
@@ -48,10 +49,10 @@ public class Controller {
     }
 
     // replace a plain password with its hash
-    private void savePasswordHash(Connection connection, int employeeId, String password) {
+    private void savePasswordHash(int employeeId, String password) {
         String query = "UPDATE employee SET passwordHash = ? WHERE employeeId = ?"; // SQL update
 
-        try (PreparedStatement ps = connection.prepareStatement(query)) { // prepare update
+        try (PreparedStatement ps = sv.createConnection().prepareStatement(query)) { // prepare update
             ps.setString(1, Passwords.hash(password)); // set hash
             ps.setInt(2, employeeId); // set employeeId
 
@@ -1034,31 +1035,64 @@ public class Controller {
         return result; // return combined array or null
     }
 
-    // update the reservations count in the flights table 
-    public void updateFlightReservationsCount(String flightNumber) {
-        PreparedStatement psCount; // declare count stmt
-        PreparedStatement psUpdate; // declare update stmt
-        ResultSet rs; // declare rs
+    // update the reservations count of a flight, for each of its dates
+    public boolean updateFlightReservationsCount(String flightNumber) {
+        String query = "UPDATE flight f SET f.reservations = (SELECT COUNT(*) FROM reservations r "
+                + "WHERE r.flightNumber = f.flightNumber AND r.flightDate = f.flightDate) WHERE f.flightNumber = ?"; // SQL update
+
+        try (PreparedStatement ps = sv.createConnection().prepareStatement(query)) { // prepare
+            ps.setString(1, flightNumber); // set flightNumber
+            ps.executeUpdate(); // execute update
+            return true; // return success
+        } catch (SQLException e) {
+            return false; // return false on error
+        }
+    }
+
+    // is there a free seat on this flight and date?
+    public boolean hasFreeSeat(String flightNumber, java.util.Date flightDate) {
+        String query = "SELECT f.availableSeats > (SELECT COUNT(*) FROM reservations r "
+                + "WHERE r.flightNumber = f.flightNumber AND r.flightDate = f.flightDate) FROM flight f "
+                + "WHERE f.flightNumber = ? AND f.flightDate = ?"; // SQL compare seats and reservations
+
+        try (PreparedStatement ps = sv.createConnection().prepareStatement(query)) { // prepare
+            ps.setString(1, flightNumber); // set flightNumber
+            ps.setDate(2, new java.sql.Date(flightDate.getTime())); // set flightDate
+
+            try (ResultSet rs = ps.executeQuery()) { // execute
+                return rs.next() && rs.getBoolean(1); // return the answer
+            }
+        } catch (SQLException e) {
+            return false; // return false on error
+        }
+    }
+
+    // run several steps as one transaction: all of them are saved, or none
+    public boolean saveTogether(BooleanSupplier steps) {
+        Connection connection = sv.createConnection();
+        if (connection == null) {
+            return false; // no database
+        }
 
         try {
-            String sqlCount = "SELECT COUNT(*) AS reservationCount FROM reservations WHERE flightNumber = ?"; // SQL count reservations
-            psCount = sv.createConnection().prepareStatement(sqlCount); // prepare
-            psCount.setString(1, flightNumber); // set flightNumber
-            rs = psCount.executeQuery(); // execute
+            connection.setAutoCommit(false); // from here nothing is final
+            boolean saved = steps.getAsBoolean();
 
-            int reservationCount = 0; // init
-            if (rs.next()) { // if result
-                reservationCount = rs.getInt("reservationCount"); // fetch count
+            if (saved) {
+                connection.commit(); // keep all steps
+            } else {
+                connection.rollback(); // take all steps back
             }
 
-            String sqlUpdate = "UPDATE flight SET reservations = ? WHERE flightNumber = ?"; // SQL update flight
-            psUpdate = sv.createConnection().prepareStatement(sqlUpdate); // prepare
-            psUpdate.setInt(1, reservationCount); // set new count
-            psUpdate.setString(2, flightNumber); // set flightNumber
-
-           psUpdate.executeUpdate(); // execute update
+            connection.setAutoCommit(true);
+            return saved;
         } catch (SQLException e) {
-            // swallow
+            try {
+                connection.close(); // an open transaction is lost, the next query opens a new connection
+            } catch (SQLException ignored) {
+                // it is closed already
+            }
+            return false;
         }
     }
 

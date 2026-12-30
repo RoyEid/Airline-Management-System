@@ -47,6 +47,19 @@ public class Book_Flight extends javax.swing.JFrame {
         payment.add(visa);
         payment.add(cashh);
         this.setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+
+        // The price depends on the flight and the class
+        fligtn.addActionListener(evt -> showTotalPrice());
+        classes.addActionListener(evt -> showTotalPrice());
+        showTotalPrice();
+    }
+
+    private void showTotalPrice() {
+        double total = 0;
+        if (fligtn.getSelectedItem() != null && classes.getSelectedItem() != null) {
+            total = c.getFlighttotal(fligtn.getSelectedItem().toString(), classes.getSelectedItem().toString());
+        }
+        jLabel21.setText(total > 0 ? String.format("Total Price      $%.2f", total) : "Total Price      no price yet");
     }
 
     /**
@@ -423,12 +436,18 @@ public class Book_Flight extends javax.swing.JFrame {
             return;
         }
 
+        if (!c.hasFreeSeat(flight, flightDate)) {
+            JOptionPane.showMessageDialog(null, "Flight " + flight + " is full on this date.");
+            return;
+        }
+
 // Process payment and reservation for cash
         if (cashh.isSelected()) {
-            c.addReservation(id, name, classType, departure, arrival, flight, sqlDepTime, sqlArrTime, weight, flightDate);
-            c.updateFlightReservationsCount(flight);
-            c.addPayment(pid, id, classType, paymentDate, amount, "CASH", 0, null, "N/A", false);
-            writeReceipt(pid, c.getPaymentAsArray(pid));
+            boolean saved = c.saveTogether(() ->
+                    c.addReservation(id, name, classType, departure, arrival, flight, sqlDepTime, sqlArrTime, weight, flightDate)
+                    && c.updateFlightReservationsCount(flight)
+                    && c.addPayment(pid, id, classType, paymentDate, amount, "CASH", 0, null, "N/A", false));
+            finishBooking(saved, pid);
         }
 
 // Process payment and reservation for card
@@ -456,12 +475,23 @@ public class Book_Flight extends javax.swing.JFrame {
             // Only the last four digits are stored. The full number and the CVV are not.
             int lastFour = Integer.parseInt(cardText.substring(cardText.length() - 4));
 
-            c.addReservation(id, name, classType, departure, arrival, flight, sqlDepTime, sqlArrTime, weight, flightDate);
-            c.updateFlightReservationsCount(flight);
-            c.addPayment(pid, id, classType, paymentDate, amount, "CARD", lastFour, new java.sql.Date(expiry.getTime()), address, false);
-            writeReceipt(pid, c.getPaymentAsArray(pid));
+            boolean saved = c.saveTogether(() ->
+                    c.addReservation(id, name, classType, departure, arrival, flight, sqlDepTime, sqlArrTime, weight, flightDate)
+                    && c.updateFlightReservationsCount(flight)
+                    && c.addPayment(pid, id, classType, paymentDate, amount, "CARD", lastFour, new java.sql.Date(expiry.getTime()), address, false));
+            finishBooking(saved, pid);
         }
     }//GEN-LAST:event_jButton1ActionPerformed
+
+    // The receipt is written only when the reservation and the payment are saved
+    private void finishBooking(boolean saved, int pid) {
+        if (!saved) {
+            JOptionPane.showMessageDialog(null, "The booking was not saved. Please try again.");
+            return;
+        }
+
+        writeReceipt(pid, c.getPaymentAsArray(pid));
+    }
 
     // Writes the PDF receipt of a payment. The values come from Controller.getPaymentAsArray.
     private void writeReceipt(int pid, String[] data) {
