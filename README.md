@@ -129,12 +129,15 @@ sequenceDiagram
   D-->>W: flight numbers, departure and arrival
   A->>W: Book Flight
   W->>W: different airports? date in the future? weight is a number?
-  W->>C: does the flight leave at this time? price of this class?
+  W->>C: does the flight leave at this time? price of this class? a free seat?
   C->>D: SELECT
-  W->>C: addReservation, updateFlightReservationsCount, addPayment
-  C->>D: INSERT the reservation, UPDATE the flight, INSERT the payment
+  W->>C: saveTogether: addReservation, updateFlightReservationsCount, addPayment
+  C->>D: one transaction: INSERT the reservation, UPDATE the flight, INSERT the payment
   W-->>A: Payment_313093.pdf
 ```
+
+The three steps of a booking are one transaction. If the payment cannot be saved, the reservation is taken back too, and no
+receipt is written. A full flight cannot be booked.
 
 The windows (`view`) contain no SQL. They call one class, `controller.Controller`, for all database work. The classes in
 `Model` describe the data, but the windows pass single values and do not use them yet.
@@ -252,17 +255,22 @@ title `Customer Service Agent` opens the window of the reservation agent.
 
 **Work on the code:** open the folder in Apache NetBeans and press **Run**.
 
-The program connects to `localhost:3306` with the user `root` and an empty password. To change this, edit
-`src/controller/Server.java` and build again. The file `Config` is only an example. The program does not read it.
+The program connects to `localhost:3306` with the user `root` and an empty password. For other values, set these environment
+variables before the start. The file `Config` is only an example. The program does not read it.
+
+| Variable | Standard value |
+|:--|:--|
+| `AIRLINE_DB_HOST` | `localhost` |
+| `AIRLINE_DB_PORT` | `3306` |
+| `AIRLINE_DB_NAME` | `airline_management_system` |
+| `AIRLINE_DB_USER` | `root` |
+| `AIRLINE_DB_PASSWORD` | empty |
 
 ## Limitations and next steps
 
-This is a learning project. These points must be solved before real use:
+This is a learning project. These points are open:
 
-- [ ] Save the reservation, the seat counter and the payment in one transaction
-- [ ] Reuse the database connection. Today every query opens a new one.
-- [ ] Read the connection from a settings file
-- [ ] Show the total price in the form before the booking
+- [ ] Refund a payment. The table has a field for it, but no window uses it.
 - [ ] Automated tests
 
 ## Contributing
